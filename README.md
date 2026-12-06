@@ -11,6 +11,8 @@ Device-side helper for the **AutopilotAdder** iOS app: shows a Windows PC's **Au
    powershell "irm https://ap.lshort.dk|iex"
    ```
 
+   On a Windows desktop instead of setup, the script needs administrator rights: it offers to restart itself as administrator (Windows asks for permission). At setup, Shift+F10 is already administrator.
+
 3. The hash appears as a few QR codes that change every 2.5 seconds (**Space** pauses, **←/→** step).
 4. In AutopilotAdder, scan until every part is in, choose the group tag, and import.
 5. When the app says **Profile assigned**, press **Reboot** on the PC. Setup restarts with your Autopilot profile.

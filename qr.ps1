@@ -604,6 +604,34 @@ function Get-AutopilotHashInfo {
     }
 }
 
+function Test-IsAdministrator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    (New-Object Security.Principal.WindowsPrincipal($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Windows only hands out the hardware hash (MDM_DevDetail_Ext01) to an elevated process.
+# At OOBE, Shift+F10 is already elevated; on a desktop it usually isn't - offer to restart elevated.
+function Request-Elevation {
+    $text = "AutopilotAdder needs to run as administrator to read the hardware hash.`n`n" +
+            "During Windows setup (Shift+F10) this is automatic. Here, Windows will ask for permission.`n`n" +
+            "Restart as administrator now?"
+    $answer = [System.Windows.Forms.MessageBox]::Show($text, 'AutopilotAdder - administrator needed',
+        [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Information)
+    if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+    # Run from a file: restart that file. Run via irm | iex: fetch it again the same way.
+    $arguments = if ($PSCommandPath) {
+        @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"")
+    } else {
+        @('-NoProfile', '-Command', 'irm https://ap.lshort.dk|iex')
+    }
+    try {
+        Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -Verb RunAs | Out-Null
+    } catch {
+        [System.Windows.Forms.MessageBox]::Show("Not started as administrator. Open PowerShell with 'Run as administrator' and run the command again.",
+            'AutopilotAdder') | Out-Null
+    }
+}
+
 function New-QrBitmap {
     param([string]$Text, [int]$MaxPixels)
     $qr = [AutopilotAdder.QrCode]::EncodeText($Text, 1)   # at least ECC M
@@ -631,10 +659,20 @@ function Show-AutopilotHashQR {
     Add-Type -AssemblyName System.Drawing
     [System.Windows.Forms.Application]::EnableVisualStyles()
 
+    if (-not (Test-IsAdministrator)) {
+        Request-Elevation
+        return
+    }
     try {
         $info = Get-AutopilotHashInfo
     } catch {
-        [System.Windows.Forms.MessageBox]::Show("Could not read the hardware hash: $($_.Exception.Message)", 'AutopilotAdder') | Out-Null
+        $message = $_.Exception.Message
+        if ($_.Exception -is [Microsoft.Management.Infrastructure.CimException] -and $message -match 'denied') {
+            $message = 'Windows refused access to the hardware hash. Run PowerShell as administrator, or run this during Windows setup (Shift+F10).'
+        } else {
+            $message = "Could not read the hardware hash: $message"
+        }
+        [System.Windows.Forms.MessageBox]::Show($message, 'AutopilotAdder') | Out-Null
         return
     }
     if (-not $info.HashBase64) {
