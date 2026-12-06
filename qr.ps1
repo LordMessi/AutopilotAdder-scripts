@@ -707,102 +707,126 @@ function Show-AutopilotHashQR {
         if ($cell -gt $best.Cell) { $best = @{ Cell = $cell; Cols = $cols; Rows = $rows } }
     }
     $gap = & $px 40
-    $qrMax = [int]($best.Cell - $gap)
+    $cardPad = & $px 10
 
-    # One picture with all codes and their "Part i of n" captions.
+    # Colours: soft blue-grey page, white cards (a QR code needs a light quiet zone around it).
+    $page = [System.Drawing.Color]::FromArgb(233, 238, 245)
+    $cardBorder = [System.Drawing.Color]::FromArgb(214, 222, 233)
+    $accent = [System.Drawing.Color]::FromArgb(0, 103, 192)       # Windows 11 blue
+    $ink = [System.Drawing.Color]::FromArgb(27, 27, 27)
+    $muted = [System.Drawing.Color]::FromArgb(90, 98, 110)
+
+    # One picture: a white card per code, "Part i of n" inside the card under the code.
     $sheetW = [int]($best.Cols * $best.Cell)
     $sheetH = [int]($best.Rows * ($best.Cell + $captionHeight))
     $sheet = New-Object System.Drawing.Bitmap($sheetW, $sheetH)
     $g = [System.Drawing.Graphics]::FromImage($sheet)
-    $g.Clear([System.Drawing.Color]::White)
+    $g.Clear($page)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-    $captionFont = New-Object System.Drawing.Font('Segoe UI Semibold', 16)
-    $captionBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(64, 64, 64))
+    $captionFont = New-Object System.Drawing.Font('Segoe UI Semibold', 15)
+    $captionBrush = New-Object System.Drawing.SolidBrush($muted)
+    $cardBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
+    $borderPen = New-Object System.Drawing.Pen($cardBorder, [single](& $px 1))
     $centered = New-Object System.Drawing.StringFormat
     $centered.Alignment = 'Center'
+    $centered.LineAlignment = 'Center'
+    $radius = & $px 18
     for ($i = 0; $i -lt $n; $i++) {
-        $qr = New-QrBitmap -Text $payloads[$i] -MaxPixels $qrMax
         $col = $i % $best.Cols
         $row = [Math]::Floor($i / $best.Cols)
-        # Centre a short last row.
-        $inRow = [Math]::Min($best.Cols, $n - $row * $best.Cols)
-        $rowOffset = ($best.Cols - $inRow) * $best.Cell / 2
-        $cellX = $rowOffset + $col * $best.Cell
+        $inRow = [Math]::Min($best.Cols, $n - $row * $best.Cols)          # centre a short last row
+        $cellX = ($best.Cols - $inRow) * $best.Cell / 2 + $col * $best.Cell
         $cellY = $row * ($best.Cell + $captionHeight)
+        $cardX = [int]($cellX + $gap / 2)
+        $cardY = [int]($cellY + $gap / 2)
+        $cardW = [int]($best.Cell - $gap)
+        $cardH = [int]($cardW + $captionHeight)
+
+        $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $d = 2 * $radius
+        $path.AddArc($cardX, $cardY, $d, $d, 180, 90)
+        $path.AddArc($cardX + $cardW - $d, $cardY, $d, $d, 270, 90)
+        $path.AddArc($cardX + $cardW - $d, $cardY + $cardH - $d, $d, $d, 0, 90)
+        $path.AddArc($cardX, $cardY + $cardH - $d, $d, $d, 90, 90)
+        $path.CloseFigure()
+        $g.FillPath($cardBrush, $path)
+        $g.DrawPath($borderPen, $path)
+        $path.Dispose()
+
+        $qr = New-QrBitmap -Text $payloads[$i] -MaxPixels ($cardW - 2 * $cardPad)
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::None
         $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
-        $g.DrawImage($qr, [int]($cellX + ($best.Cell - $qr.Width) / 2), [int]($cellY + ($best.Cell - $qr.Height) / 2), $qr.Width, $qr.Height)
+        $g.DrawImage($qr, [int]($cardX + ($cardW - $qr.Width) / 2), [int]($cardY + ($cardW - $qr.Height) / 2), $qr.Width, $qr.Height)
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+        $qr.Dispose()
         if ($n -gt 1) {
-            $rect = New-Object System.Drawing.RectangleF([single]$cellX, [single]($cellY + $best.Cell - (& $px 6)), [single]$best.Cell, [single]$captionHeight)
+            $rect = New-Object System.Drawing.RectangleF([single]$cardX, [single]($cardY + $cardW - (& $px 10)), [single]$cardW, [single]$captionHeight)
             $g.DrawString("Part $($i + 1) of $n", $captionFont, $captionBrush, $rect, $centered)
         }
-        $qr.Dispose()
     }
     $g.Dispose()
 
-    # --- Window -----------------------------------------------------------------------------------
-    $accent = [System.Drawing.Color]::FromArgb(0, 103, 192)       # Windows 11 blue
-    $ink = [System.Drawing.Color]::FromArgb(27, 27, 27)
-    $muted = [System.Drawing.Color]::FromArgb(96, 96, 96)
-
+    # --- Window: everything centred ---------------------------------------------------------------
     $form = New-Object System.Windows.Forms.Form
     $form.Text = 'AutopilotAdder'
     $form.FormBorderStyle = 'None'
     $form.WindowState = 'Maximized'
     $form.TopMost = $true
-    $form.BackColor = [System.Drawing.Color]::White
+    $form.BackColor = $page
     $form.KeyPreview = $true
 
     $header = New-Object System.Windows.Forms.Panel
     $header.Dock = 'Top'
     $header.Height = $headerHeight
-    $header.Padding = New-Object System.Windows.Forms.Padding((& $px 48), (& $px 28), (& $px 48), 0)
 
     $title = New-Object System.Windows.Forms.Label
-    $title.Dock = 'Top'
-    $title.Height = & $px 56
+    $title.AutoSize = $true
     $title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 22)
     $title.ForeColor = $ink
     $title.Text = 'Register this PC with Windows Autopilot'
 
     $codes = if ($n -eq 1) { 'the QR code' } else { "all $n QR codes" }
+    # Steps stay left-aligned as a block (a centred numbered list is hard to read); the block is centred.
     $steps = New-Object System.Windows.Forms.Label
-    $steps.Dock = 'Top'
-    $steps.Height = & $px 110
+    $steps.AutoSize = $true
     $steps.Font = New-Object System.Drawing.Font('Segoe UI', 13)
     $steps.ForeColor = $ink
-    $steps.Text = "1.  Open AutopilotAdder on your phone and point the camera at $codes below. It reads them in any order.`n" +
+    $steps.Text = "1.  Open AutopilotAdder on your phone and point the camera at $codes below. Any order works.`n" +
                   "2.  In the app, choose the group tag and tap Register Device.`n" +
                   "3.  When the app shows Profile Assigned, press Reboot. Windows setup restarts with your Autopilot profile."
 
     $note = New-Object System.Windows.Forms.Label
-    $note.Dock = 'Top'
-    $note.Height = & $px 32
+    $note.AutoSize = $true
     $note.Font = New-Object System.Drawing.Font('Segoe UI', 11)
     $note.ForeColor = $muted
     $note.Text = "Serial number $($info.Serial)   -   These codes contain this PC's hardware hash. Don't share photos of them."
 
-    # Dock order: last added docks first.
-    $header.Controls.Add($note)
-    $header.Controls.Add($steps)
-    $header.Controls.Add($title)
+    $header.Controls.AddRange(@($title, $steps, $note))
+    $header.Add_Resize({
+        $w = $header.ClientSize.Width
+        $y = & $px 28
+        foreach ($label in @($title, $steps, $note)) {
+            $label.Location = New-Object System.Drawing.Point([int](($w - $label.PreferredWidth) / 2), [int]$y)
+            $y += $label.PreferredHeight + (& $px 12)
+        }
+    })
 
     $picture = New-Object System.Windows.Forms.PictureBox
     $picture.Dock = 'Fill'
     $picture.SizeMode = 'CenterImage'
+    $picture.BackColor = $page
     $picture.Image = $sheet
 
-    $footer = New-Object System.Windows.Forms.FlowLayoutPanel
+    $footer = New-Object System.Windows.Forms.Panel
     $footer.Dock = 'Bottom'
     $footer.Height = $footerHeight
-    $footer.FlowDirection = 'RightToLeft'
-    $footer.Padding = New-Object System.Windows.Forms.Padding(0, (& $px 20), (& $px 48), (& $px 20))
 
     $newButton = {
         param([string]$text, [bool]$primary)
         $b = New-Object System.Windows.Forms.Button
         $b.Text = $text
         $b.Size = New-Object System.Drawing.Size((& $px 200), (& $px 56))
-        $b.Margin = New-Object System.Windows.Forms.Padding((& $px 16), 0, 0, 0)
         $b.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 13)
         $b.FlatStyle = 'Flat'
         $b.Cursor = [System.Windows.Forms.Cursors]::Hand
@@ -814,13 +838,15 @@ function Show-AutopilotHashQR {
         } else {
             $b.BackColor = [System.Drawing.Color]::White
             $b.ForeColor = $ink
-            $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(180, 180, 180)
+            $b.FlatAppearance.BorderColor = $cardBorder
             $b.FlatAppearance.BorderSize = 1
-            $b.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(243, 243, 243)
+            $b.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(245, 247, 250)
         }
         $b
     }
 
+    $close = & $newButton 'Close' $false
+    $close.Add_Click({ $form.Close() })
     $reboot = & $newButton 'Reboot' $true
     $reboot.Add_Click({
         $answer = [System.Windows.Forms.MessageBox]::Show(
@@ -828,14 +854,19 @@ function Show-AutopilotHashQR {
             'AutopilotAdder', 'YesNo', 'Question')
         if ($answer -eq 'Yes') { Start-Process -FilePath 'shutdown.exe' -ArgumentList '/r /t 0' }
     })
-    $close = & $newButton 'Close' $false
-    $close.Add_Click({ $form.Close() })
-    # RightToLeft: Reboot sits at the far right, Close to its left.
-    $footer.Controls.Add($reboot)
-    $footer.Controls.Add($close)
+    $footer.Controls.AddRange(@($close, $reboot))
+    $footer.Add_Resize({
+        $spacing = & $px 16
+        $total = $close.Width + $spacing + $reboot.Width
+        $x = [int](($footer.ClientSize.Width - $total) / 2)
+        $y = [int](($footer.ClientSize.Height - $close.Height) / 2)
+        $close.Location = New-Object System.Drawing.Point($x, $y)
+        $reboot.Location = New-Object System.Drawing.Point(($x + $close.Width + $spacing), $y)
+    })
 
     $form.Add_KeyDown({ param($sender, $e) if ($e.KeyCode -eq 'Escape') { $form.Close() } })
 
+    # Dock order: Fill must be added first so Top/Bottom take their space before it.
     $form.Controls.Add($picture)
     $form.Controls.Add($header)
     $form.Controls.Add($footer)
