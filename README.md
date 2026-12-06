@@ -27,6 +27,24 @@ Device-side helper for the **AutopilotAdder** iOS app: shows a Windows PC's **Au
 
 Treat the QR codes like the hash itself: don't post photos of them.
 
+## Technician access (for admins): `New-AutopilotAdderRole.ps1`
+
+Technicians don't need **Intune Administrator**. Intune permissions can't go in an Entra custom role (they live in Intune's own role-based access control), so this script sets up least privilege the Intune way, and can be run again safely:
+
+- an Entra security group, **AutopilotAdder Technicians** (add members with `-Members`);
+- an Intune custom role, **AutopilotAdder Technician**: *Enrollment programs* read/create/update/sync devices and assign user, device association where the tenant offers it, and *Device configurations* read. It can't delete devices or change profiles;
+- the role assigned to the group for all devices;
+- the group assigned to the AutopilotAdder enterprise application (for *Assignment required = Yes*; groups need Entra ID P1).
+
+The permission IDs are looked up in your tenant by their names and printed before anything is created. `-WhatIf` shows what would happen without changing anything.
+
+```powershell
+Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
+.\New-AutopilotAdderRole.ps1 -Members tech1@contoso.com, tech2@contoso.com
+```
+
+Sign-in is an interactive browser sign-in: no Windows account broker (WAM), no device code. Tokens are kept for the PowerShell session only. Run it as an Intune Administrator plus Cloud Application Administrator (or a Global Administrator). An administrator must have approved AutopilotAdder in the tenant first.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Includes a port of the [QR Code generator library](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki (MIT); its notice is kept in the script.
