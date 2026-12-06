@@ -15,7 +15,7 @@ Device-side helper for the **AutopilotAdder** iOS app: shows a Windows PC's **Au
 
 3. The hash appears as QR codes side by side (usually two), with short instructions. Point the app at them: it reads them in any order.
 4. In AutopilotAdder, scan until every part is in, choose the group tag, and import.
-5. When the app says **Profile assigned**, press **Reboot** on the PC. Setup restarts with your Autopilot profile.
+5. When the app says **Profile assigned**, press **Reboot** (or **R**) on the PC and confirm. Setup restarts with your Autopilot profile. **Esc** closes the window without rebooting.
 
 ## What it does, and doesn't
 

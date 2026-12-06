@@ -696,7 +696,7 @@ function Show-AutopilotHashQR {
     $probe.Dispose()
     $px = { param([double]$v) [int][Math]::Round($v * $ui) }
     $headerHeight = & $px 230
-    $footerHeight = & $px 100
+    $footerHeight = & $px 140
     $captionHeight = if ($n -gt 1) { & $px 44 } else { 0 }
     $areaW = $bounds.Width - (& $px 80)
     $areaH = $bounds.Height - $headerHeight - $footerHeight - (& $px 20)
@@ -845,26 +845,42 @@ function Show-AutopilotHashQR {
         $b
     }
 
-    $close = & $newButton 'Close' $false
-    $close.Add_Click({ $form.Close() })
-    $reboot = & $newButton 'Reboot' $true
-    $reboot.Add_Click({
+    # Keyboard shortcuts, shown on the buttons and in the hint line: Esc = Close, R = Reboot.
+    $confirmReboot = {
         $answer = [System.Windows.Forms.MessageBox]::Show(
             'Reboot now? Only do this after AutopilotAdder shows "Profile Assigned".',
-            'AutopilotAdder', 'YesNo', 'Question')
+            'AutopilotAdder', [System.Windows.Forms.MessageBoxButtons]::YesNo,
+            [System.Windows.Forms.MessageBoxIcon]::Question,
+            [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
         if ($answer -eq 'Yes') { Start-Process -FilePath 'shutdown.exe' -ArgumentList '/r /t 0' }
-    })
-    $footer.Controls.AddRange(@($close, $reboot))
+    }
+    $close = & $newButton 'Close  (Esc)' $false
+    $close.Add_Click({ $form.Close() })
+    $reboot = & $newButton 'Reboot  (R)' $true
+    $reboot.Add_Click({ & $confirmReboot })
+    $keys = New-Object System.Windows.Forms.Label
+    $keys.Text = 'Keyboard shortcuts:   R = Reboot      Esc = Close'
+    $keys.Font = New-Object System.Drawing.Font('Segoe UI', 11)
+    $keys.ForeColor = $muted
+    $keys.AutoSize = $true
+    $footer.Controls.AddRange(@($keys, $close, $reboot))
     $footer.Add_Resize({
         $spacing = & $px 16
         $total = $close.Width + $spacing + $reboot.Width
         $x = [int](($footer.ClientSize.Width - $total) / 2)
-        $y = [int](($footer.ClientSize.Height - $close.Height) / 2)
+        $y = [int](($footer.ClientSize.Height - $close.Height - $keys.Height - $spacing) / 2)
+        $keys.Location = New-Object System.Drawing.Point([int](($footer.ClientSize.Width - $keys.Width) / 2), $y)
+        $y += $keys.Height + $spacing
         $close.Location = New-Object System.Drawing.Point($x, $y)
         $reboot.Location = New-Object System.Drawing.Point(($x + $close.Width + $spacing), $y)
     })
 
-    $form.Add_KeyDown({ param($sender, $e) if ($e.KeyCode -eq 'Escape') { $form.Close() } })
+    # KeyPreview is on, so these work whichever control has focus.
+    $form.Add_KeyDown({
+        param($sender, $e)
+        if ($e.KeyCode -eq 'Escape') { $e.SuppressKeyPress = $true; $form.Close() }
+        elseif ($e.KeyCode -eq 'R' -and -not $e.Control -and -not $e.Alt) { $e.SuppressKeyPress = $true; & $confirmReboot }
+    })
 
     # Dock order: Fill must be added first so Top/Bottom take their space before it.
     $form.Controls.Add($picture)
