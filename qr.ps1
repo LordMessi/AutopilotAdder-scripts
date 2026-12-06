@@ -9,7 +9,7 @@
         powershell "irm https://ap.lshort.dk|iex"
 
     The hash is read from the same source as Get-WindowsAutopilotInfo, compressed and split
-    over a few QR codes that cycle on screen. Scan every part with the app, import, wait for
+    over a few QR codes shown side by side. Scan them with the app, import, wait for
     the app to report "Profile assigned", then press Reboot here.
 
     The hash never leaves this PC except through the QR codes on screen: it is not written to
@@ -655,6 +655,11 @@ function New-QrBitmap {
 }
 
 function Show-AutopilotHashQR {
+    # DPI-aware, so Windows doesn't blur the QR codes by stretching the window on scaled displays.
+    try {
+        Add-Type -Namespace AutopilotAdder -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -ErrorAction Stop
+        [void][AutopilotAdder.Dpi]::SetProcessDPIAware()
+    } catch { }
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -681,12 +686,63 @@ function Show-AutopilotHashQR {
     }
 
     $payloads = @(New-AutopilotHashPayloads -Serial $info.Serial -HashBase64 $info.HashBase64)
-    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $qrPixels = [int]([Math]::Min($bounds.Width, $bounds.Height) * 0.72)
-    $images = @()
-    foreach ($p in $payloads) { $images += New-QrBitmap -Text $p -MaxPixels $qrPixels }
+    $n = $payloads.Count
 
-    $state = @{ Index = 0; Auto = $true }
+    # --- Layout: every QR code at once, as large as the screen allows ---------------------------
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    # Pixel sizes below are for 100 % scaling; $ui scales them (fonts in points scale by themselves).
+    $probe = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero)
+    $ui = [Math]::Max(1.0, $probe.DpiX / 96.0)
+    $probe.Dispose()
+    $px = { param([double]$v) [int][Math]::Round($v * $ui) }
+    $headerHeight = & $px 230
+    $footerHeight = & $px 100
+    $captionHeight = if ($n -gt 1) { & $px 44 } else { 0 }
+    $areaW = $bounds.Width - (& $px 80)
+    $areaH = $bounds.Height - $headerHeight - $footerHeight - (& $px 20)
+    $best = @{ Cell = 0; Cols = 1; Rows = 1 }
+    for ($rows = 1; $rows -le $n; $rows++) {
+        $cols = [Math]::Ceiling($n / $rows)
+        $cell = [Math]::Min([Math]::Floor($areaW / $cols), [Math]::Floor($areaH / $rows) - $captionHeight)
+        if ($cell -gt $best.Cell) { $best = @{ Cell = $cell; Cols = $cols; Rows = $rows } }
+    }
+    $gap = & $px 40
+    $qrMax = [int]($best.Cell - $gap)
+
+    # One picture with all codes and their "Part i of n" captions.
+    $sheetW = [int]($best.Cols * $best.Cell)
+    $sheetH = [int]($best.Rows * ($best.Cell + $captionHeight))
+    $sheet = New-Object System.Drawing.Bitmap($sheetW, $sheetH)
+    $g = [System.Drawing.Graphics]::FromImage($sheet)
+    $g.Clear([System.Drawing.Color]::White)
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+    $captionFont = New-Object System.Drawing.Font('Segoe UI Semibold', 16)
+    $captionBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(64, 64, 64))
+    $centered = New-Object System.Drawing.StringFormat
+    $centered.Alignment = 'Center'
+    for ($i = 0; $i -lt $n; $i++) {
+        $qr = New-QrBitmap -Text $payloads[$i] -MaxPixels $qrMax
+        $col = $i % $best.Cols
+        $row = [Math]::Floor($i / $best.Cols)
+        # Centre a short last row.
+        $inRow = [Math]::Min($best.Cols, $n - $row * $best.Cols)
+        $rowOffset = ($best.Cols - $inRow) * $best.Cell / 2
+        $cellX = $rowOffset + $col * $best.Cell
+        $cellY = $row * ($best.Cell + $captionHeight)
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+        $g.DrawImage($qr, [int]($cellX + ($best.Cell - $qr.Width) / 2), [int]($cellY + ($best.Cell - $qr.Height) / 2), $qr.Width, $qr.Height)
+        if ($n -gt 1) {
+            $rect = New-Object System.Drawing.RectangleF([single]$cellX, [single]($cellY + $best.Cell - (& $px 6)), [single]$best.Cell, [single]$captionHeight)
+            $g.DrawString("Part $($i + 1) of $n", $captionFont, $captionBrush, $rect, $centered)
+        }
+        $qr.Dispose()
+    }
+    $g.Dispose()
+
+    # --- Window -----------------------------------------------------------------------------------
+    $accent = [System.Drawing.Color]::FromArgb(0, 103, 192)       # Windows 11 blue
+    $ink = [System.Drawing.Color]::FromArgb(27, 27, 27)
+    $muted = [System.Drawing.Color]::FromArgb(96, 96, 96)
 
     $form = New-Object System.Windows.Forms.Form
     $form.Text = 'AutopilotAdder'
@@ -696,79 +752,95 @@ function Show-AutopilotHashQR {
     $form.BackColor = [System.Drawing.Color]::White
     $form.KeyPreview = $true
 
+    $header = New-Object System.Windows.Forms.Panel
+    $header.Dock = 'Top'
+    $header.Height = $headerHeight
+    $header.Padding = New-Object System.Windows.Forms.Padding((& $px 48), (& $px 28), (& $px 48), 0)
+
     $title = New-Object System.Windows.Forms.Label
     $title.Dock = 'Top'
-    $title.Height = 90
-    $title.TextAlign = 'MiddleCenter'
-    $title.Font = New-Object System.Drawing.Font('Segoe UI', 20)
+    $title.Height = & $px 56
+    $title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 22)
+    $title.ForeColor = $ink
+    $title.Text = 'Register this PC with Windows Autopilot'
+
+    $codes = if ($n -eq 1) { 'the QR code' } else { "all $n QR codes" }
+    $steps = New-Object System.Windows.Forms.Label
+    $steps.Dock = 'Top'
+    $steps.Height = & $px 110
+    $steps.Font = New-Object System.Drawing.Font('Segoe UI', 13)
+    $steps.ForeColor = $ink
+    $steps.Text = "1.  Open AutopilotAdder on your phone and point the camera at $codes below. It reads them in any order.`n" +
+                  "2.  In the app, choose the group tag and tap Register Device.`n" +
+                  "3.  When the app shows Profile Assigned, press Reboot. Windows setup restarts with your Autopilot profile."
+
+    $note = New-Object System.Windows.Forms.Label
+    $note.Dock = 'Top'
+    $note.Height = & $px 32
+    $note.Font = New-Object System.Drawing.Font('Segoe UI', 11)
+    $note.ForeColor = $muted
+    $note.Text = "Serial number $($info.Serial)   -   These codes contain this PC's hardware hash. Don't share photos of them."
+
+    # Dock order: last added docks first.
+    $header.Controls.Add($note)
+    $header.Controls.Add($steps)
+    $header.Controls.Add($title)
 
     $picture = New-Object System.Windows.Forms.PictureBox
     $picture.Dock = 'Fill'
     $picture.SizeMode = 'CenterImage'
+    $picture.Image = $sheet
 
-    $buttons = New-Object System.Windows.Forms.FlowLayoutPanel
-    $buttons.Dock = 'Bottom'
-    $buttons.Height = 70
-    $buttons.FlowDirection = 'LeftToRight'
-    $buttons.Padding = New-Object System.Windows.Forms.Padding(20, 10, 20, 10)
+    $footer = New-Object System.Windows.Forms.FlowLayoutPanel
+    $footer.Dock = 'Bottom'
+    $footer.Height = $footerHeight
+    $footer.FlowDirection = 'RightToLeft'
+    $footer.Padding = New-Object System.Windows.Forms.Padding(0, (& $px 20), (& $px 48), (& $px 20))
 
-    $update = {
-        $n = $images.Count
-        $picture.Image = $images[$state.Index]
-        $mode = if ($state.Auto) { 'changes automatically - Space pauses' } else { 'paused - Space resumes' }
-        $title.Text = "Scan with AutopilotAdder:  part $($state.Index + 1) of $n   ($mode)`nSerial number: $($info.Serial)"
-    }
-    $step = {
-        param([int]$delta)
-        $n = $images.Count
-        $state.Index = (($state.Index + $delta) % $n + $n) % $n
-        & $update
-    }
-
-    $font = New-Object System.Drawing.Font('Segoe UI', 14)
     $newButton = {
-        param([string]$text, [scriptblock]$onClick)
+        param([string]$text, [bool]$primary)
         $b = New-Object System.Windows.Forms.Button
         $b.Text = $text
-        $b.Font = $font
-        $b.AutoSize = $true
-        $b.Height = 48
-        $b.Add_Click($onClick)
-        $buttons.Controls.Add($b) | Out-Null
+        $b.Size = New-Object System.Drawing.Size((& $px 200), (& $px 56))
+        $b.Margin = New-Object System.Windows.Forms.Padding((& $px 16), 0, 0, 0)
+        $b.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 13)
+        $b.FlatStyle = 'Flat'
+        $b.Cursor = [System.Windows.Forms.Cursors]::Hand
+        if ($primary) {
+            $b.BackColor = $accent
+            $b.ForeColor = [System.Drawing.Color]::White
+            $b.FlatAppearance.BorderSize = 0
+            $b.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(0, 90, 170)
+        } else {
+            $b.BackColor = [System.Drawing.Color]::White
+            $b.ForeColor = $ink
+            $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(180, 180, 180)
+            $b.FlatAppearance.BorderSize = 1
+            $b.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(243, 243, 243)
+        }
+        $b
     }
-    & $newButton '< Previous' { $state.Auto = $false; & $step -1 }
-    & $newButton 'Next >' { $state.Auto = $false; & $step 1 }
-    & $newButton 'Pause / Resume' { $state.Auto = -not $state.Auto; & $update }
-    & $newButton 'Reboot' {
+
+    $reboot = & $newButton 'Reboot' $true
+    $reboot.Add_Click({
         $answer = [System.Windows.Forms.MessageBox]::Show(
-            'Reboot now? Only do this after AutopilotAdder reports "Profile assigned".',
+            'Reboot now? Only do this after AutopilotAdder shows "Profile Assigned".',
             'AutopilotAdder', 'YesNo', 'Question')
         if ($answer -eq 'Yes') { Start-Process -FilePath 'shutdown.exe' -ArgumentList '/r /t 0' }
-    }
-    & $newButton 'Close' { $form.Close() }
-
-    $form.Add_KeyDown({
-        param($sender, $e)
-        switch ($e.KeyCode) {
-            'Left'   { $state.Auto = $false; & $step -1 }
-            'Right'  { $state.Auto = $false; & $step 1 }
-            'Space'  { $state.Auto = -not $state.Auto; & $update }
-            'Escape' { $form.Close() }
-        }
     })
+    $close = & $newButton 'Close' $false
+    $close.Add_Click({ $form.Close() })
+    # RightToLeft: Reboot sits at the far right, Close to its left.
+    $footer.Controls.Add($reboot)
+    $footer.Controls.Add($close)
 
-    $timer = New-Object System.Windows.Forms.Timer
-    $timer.Interval = 2500
-    $timer.Add_Tick({ if ($state.Auto -and $images.Count -gt 1) { & $step 1 } })
+    $form.Add_KeyDown({ param($sender, $e) if ($e.KeyCode -eq 'Escape') { $form.Close() } })
 
     $form.Controls.Add($picture)
-    $form.Controls.Add($title)
-    $form.Controls.Add($buttons)
-    & $update
-    $timer.Start()
+    $form.Controls.Add($header)
+    $form.Controls.Add($footer)
     [void]$form.ShowDialog()
-    $timer.Dispose()
-    foreach ($image in $images) { $image.Dispose() }
+    $sheet.Dispose()
 }
 
 # Tests dot-source this file with $AutopilotAdderNoRun = $true to use the functions only.
