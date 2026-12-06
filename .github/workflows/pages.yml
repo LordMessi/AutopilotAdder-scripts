@@ -32,7 +32,7 @@ jobs:
           cp qr.ps1 _site/index.html
           cp qr.ps1 _site/qr.ps1
           touch _site/.nojekyll
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
       - id: deployment
