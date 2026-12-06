@@ -695,7 +695,7 @@ function Show-AutopilotHashQR {
     $ui = [Math]::Max(1.0, $probe.DpiX / 96.0)
     $probe.Dispose()
     $px = { param([double]$v) [int][Math]::Round($v * $ui) }
-    $headerHeight = & $px 230
+    $headerHeight = & $px 250
     $footerHeight = & $px 100
     $captionHeight = if ($n -gt 1) { & $px 44 } else { 0 }
     $areaW = $bounds.Width - (& $px 80)
@@ -776,6 +776,47 @@ function Show-AutopilotHashQR {
     $form.BackColor = $page
     $form.KeyPreview = $true
 
+    # The AutopilotAdder app icon (128 px, rounded), drawn from the iOS app's AppIcon.png.
+    $iconPng = [Convert]::FromBase64String(@'
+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
+ybp74/j///EY3/d6wrh6AAAAAElFTkSuQmCC
+'@)
+    $logoImage = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, $iconPng)))
+    $form.Icon = [System.Drawing.Icon]::FromHandle(([System.Drawing.Bitmap]$logoImage).GetHicon())
+
     $header = New-Object System.Windows.Forms.Panel
     $header.Dock = 'Top'
     $header.Height = $headerHeight
@@ -785,6 +826,11 @@ function Show-AutopilotHashQR {
     $title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 22)
     $title.ForeColor = $ink
     $title.Text = 'Register this PC with Windows Autopilot'
+
+    $logo = New-Object System.Windows.Forms.PictureBox
+    $logo.Size = New-Object System.Drawing.Size((& $px 64), (& $px 64))
+    $logo.SizeMode = 'Zoom'
+    $logo.Image = $logoImage
 
     $codes = if ($n -eq 1) { 'the QR code' } else { "all $n QR codes" }
     # Steps stay left-aligned as a block (a centred numbered list is hard to read); the block is centred.
@@ -802,11 +848,18 @@ function Show-AutopilotHashQR {
     $note.ForeColor = $muted
     $note.Text = "Serial number $($info.Serial)   -   These codes contain this PC's hardware hash. Don't share photos of them."
 
-    $header.Controls.AddRange(@($title, $steps, $note))
+    $header.Controls.AddRange(@($logo, $title, $steps, $note))
     $header.Add_Resize({
         $w = $header.ClientSize.Width
-        $y = & $px 28
-        foreach ($label in @($title, $steps, $note)) {
+        $y = & $px 24
+        # Title row: app icon + title, centred together.
+        $gap = & $px 16
+        $rowH = [Math]::Max($logo.Height, $title.PreferredHeight)
+        $x = [int](($w - ($logo.Width + $gap + $title.PreferredWidth)) / 2)
+        $logo.Location = New-Object System.Drawing.Point($x, [int]($y + ($rowH - $logo.Height) / 2))
+        $title.Location = New-Object System.Drawing.Point(($x + $logo.Width + $gap), [int]($y + ($rowH - $title.PreferredHeight) / 2))
+        $y += $rowH + (& $px 12)
+        foreach ($label in @($steps, $note)) {
             $label.Location = New-Object System.Drawing.Point([int](($w - $label.PreferredWidth) / 2), [int]$y)
             $y += $label.PreferredHeight + (& $px 12)
         }
