@@ -1,0 +1,39 @@
+# Serves qr.ps1 at https://ap.lshort.dk (site root), so the OOBE command stays short:
+#   powershell "irm https://ap.lshort.dk|iex"
+# The root has to be index.html for GitHub Pages; Invoke-RestMethod just returns the text.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: [qr.ps1, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build site
+        run: |
+          mkdir _site
+          cp qr.ps1 _site/index.html
+          cp qr.ps1 _site/qr.ps1
+          touch _site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

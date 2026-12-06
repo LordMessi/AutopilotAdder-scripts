@@ -6,7 +6,7 @@
 .DESCRIPTION
     Run during Windows setup (OOBE): press Shift+F10 and type
 
-        powershell -ep bypass -c "irm https://raw.githubusercontent.com/LordMessi/AutopilotAdder-scripts/main/qr.ps1 | iex"
+        powershell "irm https://ap.lshort.dk|iex"
 
     The hash is read from the same source as Get-WindowsAutopilotInfo, compressed and split
     over a few QR codes that cycle on screen. Scan every part with the app, import, wait for
@@ -30,7 +30,7 @@ $ErrorActionPreference = 'Stop'
 # C# 5 only: Windows PowerShell 5.1's Add-Type compiles with the .NET Framework compiler.
 $AutopilotAdderCSharp = @'
 /*
- * QR Code generator library — byte-mode subset, ported to C# for AutopilotAdder.
+ * QR Code generator library - byte-mode subset, ported to C# for AutopilotAdder.
  *
  * Copyright (c) Project Nayuki. (MIT License)
  * https://www.nayuki.io/page/qr-code-generator-library
@@ -559,7 +559,7 @@ if (-not ('AutopilotAdder.QrCode' -as [type])) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Payload (pure — also used by the tests on macOS/Linux with pwsh)
+# Payload (pure - also used by the tests on macOS/Linux with pwsh)
 # ---------------------------------------------------------------------------------------------
 
 function New-AutopilotHashPayloads {

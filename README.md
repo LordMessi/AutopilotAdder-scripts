@@ -8,7 +8,7 @@ Device-side helper for the **AutopilotAdder** iOS app: shows a Windows PC's **Au
 2. Make sure the PC is online, then type:
 
    ```
-   powershell -ep bypass -c "irm https://raw.githubusercontent.com/LordMessi/AutopilotAdder-scripts/main/qr.ps1 | iex"
+   powershell "irm https://ap.lshort.dk|iex"
    ```
 
 3. The hash appears as a few QR codes that change every 2.5 seconds (**Space** pauses, **←/→** step).
